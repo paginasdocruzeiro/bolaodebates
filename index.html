@@ -12,15 +12,44 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="apple-mobile-web-app-title" content="Bolão 2026" />
+  <meta name="apple-mobile-web-app-title" content="Bolão Debates" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="enhancements.css" />
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+  <script src="temporadas.js"></script>
   <script src="firebase-config.js"></script>
 </head>
 <body>
+  <main class="season-archive" id="seasonArchive">
+    <header class="archive-header">
+      <img src="Bolao1.png" alt="" width="58" height="58">
+      <div><strong>Bolão do Cruzeiro Debates</strong><p>Arquivo de temporadas</p></div>
+      <a class="ios-btn ios-btn-blue" href="?temporada=2027">Temporada 2027 →</a>
+    </header>
+    <section class="panel archive-champion">
+      <span class="mini-label">Campeão de 2026</span>
+      <h1 id="archiveWinner">Juliano</h1>
+      <p>49 pontos, um à frente de Davidson.</p>
+    </section>
+    <section class="panel">
+      <h2>Pódio de 2026</h2>
+      <div class="table-wrap">
+        <table id="archivePodium" aria-label="Pódio da temporada 2026">
+          <thead><tr><th scope="col">Pos.</th><th scope="col">Participante</th><th scope="col">Pontos</th><th scope="col">Exatos</th><th scope="col">Parciais</th></tr></thead>
+          <tbody>
+            <tr><td>1º</td><th scope="row">Juliano</th><td>49</td><td>8</td><td>16</td></tr>
+            <tr><td>2º</td><th scope="row">Davidson</th><td>48</td><td>6</td><td>13</td></tr>
+            <tr><td>3º</td><th scope="row">Bruno</th><td>40</td><td>4</td><td>19</td></tr>
+            <tr><td>3º</td><th scope="row">Pedro Lucas</th><td>40</td><td>3</td><td>18</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <details id="archiveStandings" hidden><summary>Classificação completa</summary><div class="table-wrap" id="archiveRanking"></div></details>
+    </section>
+    <section class="panel"><h2>Rodadas e palpites</h2><p id="archiveStatus" role="status">Carregando o histórico…</p><div id="archiveRounds"></div></section>
+  </main>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-top">
@@ -28,7 +57,7 @@
           <img src="Bolao1.png" alt="Bolão do Cruzeiro Debates" class="sidebar-logo" />
           <div>
             <strong>Bolão do Cruzeiro Debates</strong>
-            <span>Temporada 2026</span>
+            <span>Temporada 2027</span>
           </div>
         </div>
       </div>
@@ -60,6 +89,7 @@
           </div>
         </div>
         <div class="topbar-actions">
+          <a class="ios-btn ios-btn-gray" href="?temporada=2026">Arquivo 2026</a>
           <button class="ios-btn ios-btn-green" id="shareTopBtn">📲 WhatsApp</button>
           <button class="ios-btn ios-btn-gray hidden" id="logoutBtn">Sair</button>
         </div>
