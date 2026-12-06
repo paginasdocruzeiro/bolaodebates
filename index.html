@@ -28,12 +28,20 @@
       <div><strong>Bolão do Cruzeiro Debates</strong><p>Arquivo de temporadas</p></div>
       <a class="ios-btn ios-btn-blue" href="?temporada=2027">Temporada 2027 →</a>
     </header>
-    <section class="panel archive-champion">
-      <span class="mini-label">Campeão de 2026</span>
-      <h1 id="archiveWinner">Juliano</h1>
-      <p>49 pontos, um à frente de Davidson.</p>
+    <section class="archive-champion" aria-labelledby="archiveWinner">
+      <div class="champion-copy">
+        <p class="champion-kicker">Campeão do bolão · 2026</p>
+        <h1 id="archiveWinner">Juliano</h1>
+        <p class="champion-story">Do 6º lugar ao título, com um ponto de vantagem sobre Davidson.</p>
+        <dl class="champion-stats">
+          <div><dt>Pontos</dt><dd>49</dd></div>
+          <div><dt>Placares exatos</dt><dd>8</dd></div>
+          <div><dt>Parciais</dt><dd>16</dd></div>
+        </dl>
+      </div>
     </section>
-    <section class="panel">
+    <div class="archive-recap">
+    <section class="archive-card archive-results">
       <h2>Pódio de 2026</h2>
       <div class="table-wrap">
         <table id="archivePodium" aria-label="Pódio da temporada 2026">
@@ -48,7 +56,19 @@
       </div>
       <details id="archiveStandings" hidden><summary>Classificação completa</summary><div class="table-wrap" id="archiveRanking"></div></details>
     </section>
-    <section class="panel"><h2>Rodadas e palpites</h2><p id="archiveStatus" role="status">Carregando o histórico…</p><div id="archiveRounds"></div></section>
+    <section class="archive-card archive-highlights">
+      <h2>Destaques da temporada</h2>
+      <article>
+        <h3>A um ponto da taça</h3>
+        <p>Davidson, que começou na liderança, terminou em segundo com 48 pontos. Cravou seis placares e somou 13 acertos parciais.</p>
+      </article>
+      <article>
+        <h3>Dois nomes no bronze</h3>
+        <p>Bruno e Pedro Lucas dividiram o terceiro lugar, com 40 pontos cada. Bruno fechou pontuando em três rodadas seguidas e Pedro Lucas pontuou nas duas últimas.</p>
+      </article>
+    </section>
+    </div>
+    <section class="archive-card archive-history"><h2>Rodadas e palpites</h2><p id="archiveStatus" role="status">Carregando o histórico…</p><div id="archiveRounds"></div></section>
   </main>
   <div class="shell">
     <aside class="sidebar" id="sidebar">
