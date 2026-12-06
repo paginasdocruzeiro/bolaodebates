@@ -167,7 +167,7 @@ jobs:
           if (!Array.isArray(nextPayload.events)) {
             throw new Error('A resposta de próximos jogos não contém events.');
           }
-          if (!Array.isArray(state.rounds)) state.rounds = [];
+          state.rounds = Object.values(state.rounds || {}).filter(Boolean);
 
           const automation = {
             ...DEFAULT_AUTOMATION,
@@ -214,6 +214,7 @@ jobs:
           }
 
           function scoreForCruzeiro(match) {
+            if (match.intHomeScore == null || match.intAwayScore == null) return null;
             const home = Number(match.intHomeScore);
             const away = Number(match.intAwayScore);
             if (!Number.isFinite(home) || !Number.isFinite(away)) return null;
@@ -234,7 +235,8 @@ jobs:
             return match ? Number(match[1]) : 0;
           }
 
-          function nextRoundNumber(rounds) {
+          function nextRoundNumber(rounds, match) {
+            rounds = rounds.filter(round => round.matchTime?.slice(0, 4) === match.dateEvent.slice(0, 4));
             return rounds.reduce((max, round) => Math.max(max, getRoundNumber(round)), 0) + 1;
           }
 
@@ -278,11 +280,11 @@ jobs:
             const matchMs = parseMs(match.matchTime);
             if (!Number.isFinite(matchMs) || matchMs < Date.now() - 6 * 3600000) return false;
 
-            let round = findExistingRound(state.rounds, match);
+            let round = findExistingRound(state.rounds.filter(item => item.matchTime?.startsWith('2027-')), match);
             const times = calculateTimes(match.matchTime);
 
             if (!round) {
-              const number = nextRoundNumber(state.rounds);
+              const number = nextRoundNumber(state.rounds, match);
               round = {
                 id: safeId(),
                 roundNumber: number,
@@ -322,7 +324,7 @@ jobs:
 
             if (!Number.isFinite(Number(round.roundNumber))) {
               round.roundNumber = getRoundNumber(round) ||
-                nextRoundNumber(state.rounds.filter(item => item !== round));
+                nextRoundNumber(state.rounds.filter(item => item !== round), match);
             }
             if (!round.title || !/rodada\s*\d+/i.test(round.title)) {
               round.title = `Rodada ${round.roundNumber}`;
@@ -346,6 +348,8 @@ jobs:
             const alreadyHasResult =
               round.resultCruzeiro !== null && round.resultCruzeiro !== undefined &&
               round.resultOpponent !== null && round.resultOpponent !== undefined;
+
+            if (alreadyHasResult && match.dateEvent.startsWith('2026-')) return false;
 
             // Nunca sobrescreve um resultado manual divergente.
             if (alreadyHasResult && round.resultSource === 'manual') {
@@ -396,7 +400,7 @@ jobs:
             .map(adapt);
 
           finished.forEach(applyFinishedResult);
-          upcoming.slice(0, 5).forEach(upsertUpcomingRound);
+          upcoming.filter(match => match.dateEvent.startsWith('2027-')).slice(0, 5).forEach(upsertUpcomingRound);
 
           state.rounds.sort((a, b) => parseMs(a.matchTime) - parseMs(b.matchTime));
 

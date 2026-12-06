@@ -352,3 +352,18 @@ html[data-theme="light"] .guest-preview-v2 {
   .hero-score-v2 strong { font-size:2rem; }
 }
 
+
+.season-archive { display: none; }
+html[data-season-view="archive"] .season-archive { display: grid; }
+html[data-season-view="archive"] :is(.shell, .bottom-nav) { display: none !important; }
+.season-archive { width: min(860px, 100%); margin: auto; gap: 1rem; padding: 1rem; }
+.archive-header { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.archive-header a { margin-left: auto; text-decoration: none; }
+.archive-header p, .archive-champion p { margin: .25rem 0 0; }
+.archive-champion { border-top: 3px solid #d7b86b; background: linear-gradient(125deg,#0a2148,#143765); color: white; }
+.archive-champion h1 { margin: .3em 0; font-size: clamp(2rem,6vw,3.8rem); }
+.season-archive .panel { min-width: 0; }
+.season-archive table { display: table !important; width: 100%; min-width: 0; }
+.season-archive :is(td,th) { padding: .55rem .35rem; }
+.season-archive details { border-top: 1px solid var(--line); padding: .75rem 0; }
+.season-archive summary { cursor: pointer; font-weight: 600; }

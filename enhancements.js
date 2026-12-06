@@ -1,13 +1,15 @@
 (() => {
   'use strict';
 
+  if (isArchive) return;
+
   const ENHANCEMENT_VERSION = '2026.07.12-layout-v3';
   const AUDIT_KEY = 'bolaoCruzeiroDebates.audit.v1';
   const THEME_KEY = 'bolaoCruzeiroDebates.theme';
   const BACKUP_KEY = 'bolaoCruzeiroDebates.lastBackup';
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[char]));
-  const activeUsers = () => (state?.users || []).filter(user => user.active !== false);
-  const finishedRounds = () => [...(state?.rounds || [])]
+  const activeUsers = () => seasonUsers().filter(user => user.active !== false);
+  const finishedRounds = () => seasonRounds()
     .filter(round => Number.isInteger(round.resultCruzeiro) && Number.isInteger(round.resultOpponent))
     .sort((a,b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime));
 
@@ -171,7 +173,7 @@
   function rankingTimelineData() {
     const users = activeUsers();
     const rounds = finishedRounds();
-    const totals = Object.fromEntries(users.map(user => [user.name, Number(user.basePoints || 0)]));
+    const totals = Object.fromEntries(users.map(user => [user.name, seasonBase(user, 'basePoints')]));
     const positions = Object.fromEntries(users.map(user => [user.name, []]));
     const labels = ['Início'];
     const initial = [...users].sort((a,b) => totals[b.name] - totals[a.name]);
@@ -297,7 +299,7 @@
     const last = localStorage.getItem(BACKUP_KEY);
     const label = el('lastBackupLabel'); if (label) label.textContent = last ? `Último backup: ${new Date(last).toLocaleString('pt-BR')}` : 'Nenhum backup exportado neste dispositivo.';
     const wrap = el('participantTools');
-    if (wrap) wrap.innerHTML = responsiveTableHTML(['Estado','Nome','Último palpite','Ações'], [...state.users].sort((a,b) => a.name.localeCompare(b.name)).map(user => {
+    if (wrap) wrap.innerHTML = responsiveTableHTML(['Estado','Nome','Último palpite','Ações'], seasonUsers().sort((a,b) => a.name.localeCompare(b.name)).map(user => {
       const bets = getBetsArray().filter(bet => bet.userName === user.name).sort((a,b) => Date.parse(b.updatedAt || b.createdAt || 0) - Date.parse(a.updatedAt || a.createdAt || 0));
       const lastBet = bets[0] ? new Date(bets[0].updatedAt || bets[0].createdAt).toLocaleDateString('pt-BR') : 'Nunca';
       return [`<span class="status-dot ${user.active === false ? 'off':''}"></span>${user.active === false ? 'Inativo':'Ativo'}`, user.name, lastBet, `<button class="ios-btn ios-btn-gray" data-toggle-user="${esc(user.id)}">${user.active === false ? 'Ativar':'Inativar'}</button> <button class="ios-btn ios-btn-yellow" data-reset-pin="${esc(user.id)}">Redefinir PIN</button>`];
@@ -341,6 +343,7 @@
 
   function toggleParticipant(id) {
     const user=state.users.find(item=>item.id===id); if(!user||!isAdmin()) return;
+    if (user.activeIn2026 === undefined) user.activeIn2026 = user.active !== false;
     user.active=user.active===false; saveState('users'); recordAudit(user.active===false?'Participante inativado':'Participante ativado',user.name); renderAdminTools(); renderAll('admin');
   }
   function resetParticipantPin(id) {
@@ -381,10 +384,6 @@
   }
 
   function wrapCore() {
-    const originalCalculate=calculateRankings;
-    calculateRankings=function enhancedCalculateRankings(){ return originalCalculate().filter(item => item.active !== false); };
-    const originalLoginOptions=renderLoginOptions;
-    renderLoginOptions=function enhancedLoginOptions(){ originalLoginOptions(); Array.from(el('loginName')?.options || []).forEach(option => { const user=state.users.find(item=>item.name===option.value); if(user?.active===false) option.remove(); }); };
     const originalHome=renderHome;
     renderHome=function enhancedHome(){ originalHome(); renderHomeEnhancements(); renderDesignHome(); renderGuestPreviewV2(); celebrateExactV2(); };
     const originalRanking=renderRanking;
@@ -461,7 +460,10 @@
   function renderPodiumV2() {
     const ranking = calculateRankings();
     const host = el('tab-ranking');
-    if (!host || !ranking.length) return;
+    if (!host || !ranking.length || !finishedRounds().length) {
+      el('podiumV2')?.remove();
+      return;
+    }
     let podium = el('podiumV2');
     if (!podium) {
       podium = document.createElement('section');
@@ -471,7 +473,7 @@
     }
     const first=ranking[0], second=ranking[1], third=ranking[2];
     const card = (item,place,medal) => item ? `<button type="button" class="podium-place-v2 podium-${place}" data-profile="${esc(item.name)}"><span class="podium-medal-v2">${medal}</span><span class="avatar-v2">${esc(item.name.charAt(0))}</span><strong>${esc(item.name)}</strong><b>${item.totalPoints} pts</b><small>${item.exact} exato${item.exact!==1?'s':''}</small><span class="podium-block-v2">${place}º</span></button>` : '';
-    podium.innerHTML = `<div class="podium-heading-v2"><div><span class="mini-label">Disputa pelo topo</span><h3>Pódio geral</h3></div><span class="podium-season-v2">Temporada 2026</span></div><div class="podium-stage-v2">${card(second,2,'🥈')}${card(first,1,'🥇')}${card(third,3,'🥉')}</div>`;
+    podium.innerHTML = `<div class="podium-heading-v2"><div><span class="mini-label">Disputa pelo topo</span><h3>Pódio geral</h3></div><span class="podium-season-v2">Temporada ${selectedSeason}</span></div><div class="podium-stage-v2">${card(second,2,'🥈')}${card(first,1,'🥇')}${card(third,3,'🥉')}</div>`;
   }
 
   function renderTimelineV2(name) {
@@ -492,7 +494,7 @@
   function renderGuestPreviewV2() {
     if (currentUser()) return;
     const host=el('homeGuest');
-    if(!host) return;
+    if(!host || !finishedRounds().length) { el('guestTop3V2')?.remove(); return; }
     let preview=el('guestTop3V2');
     if(!preview){ preview=document.createElement('div'); preview.id='guestTop3V2'; preview.className='guest-preview-v2'; host.appendChild(preview); }
     const top=calculateRankings().slice(0,3);

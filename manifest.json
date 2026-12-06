@@ -1,7 +1,7 @@
 {
   "name": "Bolão do Cruzeiro Debates",
-  "short_name": "Bolão 2026",
-  "description": "Palpites, ranking e apostas do Bolão Cruzeiro Debates — Temporada 2026.",
+  "short_name": "Bolão Debates",
+  "description": "Palpites, ranking e apostas do Bolão Cruzeiro Debates por temporada.",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait-primary",

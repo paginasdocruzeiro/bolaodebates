@@ -191,7 +191,7 @@ function computeAutomationTimes(matchTime, settings = getAutomationSettings()) {
 }
 
 function nextRoundNumber() {
-  const rounds = Array.isArray(state?.rounds) ? state.rounds : [];
+  const rounds = seasonRounds();
   return rounds.reduce((max, round) => {
     const explicit = Number(round.roundNumber);
     if (Number.isFinite(explicit)) return Math.max(max, explicit);
@@ -246,41 +246,16 @@ function toLocalInputInAppTime(date = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
-const now = new Date();
-const addDays = (days, hours = 20, mins = 0) => {
-  const base = parseAppDateTime(toLocalInputInAppTime(now));
-  const d = new Date(base);
-  d.setUTCDate(d.getUTCDate() + days);
-  d.setUTCHours(hours + 3, mins, 0, 0);
-  return toLocalInputInAppTime(d);
-};
-
-const SEED_ROUNDS = [
-  {
-    id: crypto.randomUUID(),
-    title: 'Próxima rodada',
-    opponent: 'Novo adversário',
-    competition: 'Brasileirão',
-    matchTime: addDays(4, 18, 30),
-    deadline: addDays(4, 18, 0),
-    resultCruzeiro: null,
-    resultOpponent: null,
-    manualState: 'auto',
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString()
-  }
-];
-
 const el = (id) => document.getElementById(id);
 
 function buildInitialState() {
   return {
     users: SEED_USERS,
-    rounds: SEED_ROUNDS,
+    rounds: [],
     bets: {},
     lastRoundHighlight: {
-      text: 'Pedro Lucas, único com acerto exato, foi o destaque da última rodada.',
-      player: 'Pedro Lucas'
+      text: 'Aguardando o primeiro resultado da temporada.',
+      player: ''
     },
     initialRankingSnapshot: SEED_USERS.map(u => ({ name: u.name, points: u.basePoints })),
     externalMatches: { upcoming: [], finished: [], updatedAt: null }
@@ -291,7 +266,7 @@ function normalizeState(raw) {
   const base = buildInitialState();
   if (!raw || typeof raw !== 'object') return base;
 
-  const mergedUsers = (Array.isArray(raw.users) ? raw.users : base.users)
+  const mergedUsers = Object.values(raw.users || (isArchive ? [] : base.users))
     .filter(Boolean)
     .map(user => {
       const publicUser = stripPrivateUserFields(user);
@@ -312,7 +287,7 @@ function normalizeState(raw) {
 
   return {
     users: mergedUsers,
-    rounds: Array.isArray(raw.rounds) ? raw.rounds : base.rounds,
+    rounds: Object.values(raw.rounds || {}).filter(Boolean),
     bets: normalizedBets,
     lastRoundHighlight: raw.lastRoundHighlight || base.lastRoundHighlight,
     initialRankingSnapshot: Array.isArray(raw.initialRankingSnapshot)
@@ -380,9 +355,9 @@ function restoreSession() {
   const saved = loadSession();
   if (!saved || !state?.users) return false;
 
-  const user = state.users.find(u =>
+  const user = seasonUsers().find(u => seasonParticipantActive(u) && (
     (saved.userId && u.id === saved.userId) ||
-    (saved.userName && u.name === saved.userName)
+    (saved.userName && u.name === saved.userName))
   );
 
   if (!user) {
@@ -406,7 +381,7 @@ function firebaseConfigReady() {
 }
 
 async function initializeDataSource() {
-  state = loadLocalState();
+  state = isArchive ? buildInitialState() : loadLocalState();
   applyAdminFlags();
 
   if (!firebaseConfigReady()) {
@@ -437,12 +412,15 @@ async function initializeDataSource() {
   const firstSnapshot = await firebaseDbRef.once('value');
 
   if (!firstSnapshot.exists()) {
+    if (isArchive) throw new Error('Classificação indisponível');
     await firebaseDbRef.set(state);
   } else {
     state = normalizeState(firstSnapshot.val());
     applyAdminFlags();
-    restoreSession();
-    persistLocalState();
+    if (!isArchive) {
+      restoreSession();
+      persistLocalState();
+    }
   }
 
   // From this point on, the listener handles real-time updates only.
@@ -452,9 +430,12 @@ async function initializeDataSource() {
 
     state = normalizeState(remoteState);
     applyAdminFlags();
-    restoreSession();
-    persistLocalState();
-    renderAll(currentRoute);
+    if (!isArchive) {
+      restoreSession();
+      persistLocalState();
+    }
+    if (isArchive) renderSeasonArchive();
+    else renderAll(currentRoute);
   });
 
   firebaseSyncEnabled = true;
@@ -564,7 +545,7 @@ function formatDateTime(iso) {
 }
 
 function getRound(roundId) {
-  return state.rounds.find(r => r.id === roundId);
+  return seasonRounds().find(r => r.id === roundId);
 }
 
 function getBetsArray() {
@@ -578,11 +559,11 @@ function getBetById(betId) {
 }
 
 function getLatestRound() {
-  return [...state.rounds].sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime))[0] || null;
+  return seasonRounds().sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime))[0] || null;
 }
 
 function getCurrentRound() {
-  const sorted = [...state.rounds]
+  const sorted = seasonRounds()
     .sort((a, b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime));
 
   // Prefer an actively open/closed/result round over upcoming
@@ -648,7 +629,7 @@ function getBet(roundId, userName) {
 
 function getMissingBettors(round = getCurrentRound()) {
   if (!round || effectiveRoundState(round) !== 'open') return [];
-  return state.users.filter(user => !getBet(round.id, user.name));
+  return seasonUsers().filter(seasonParticipantActive).filter(user => !getBet(round.id, user.name));
 }
 
 function generateMissingBetsMessage() {
@@ -960,26 +941,30 @@ function applyCompetitionPositions(arr, scoreField) {
   });
 }
 
-function calculateRankings() {
-  const users = state.users.map((user) => {
-    let totalPoints  = user.basePoints;
-    let exact        = user.baseExact   || 0;
-    let partial      = user.basePartial || 0;
+function seasonBetLookup() {
+  const bets = new Map(getBetsArray().map(bet => [bet.roundId + '::' + bet.userName, bet]));
+  return (roundId, name) => bets.get(roundId + '::' + name);
+}
+
+function calculateRankings(findBet = seasonBetLookup()) {
+  const sortedRounds = seasonRounds().filter(seasonHasResult)
+    .sort((a, b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime));
+  const users = seasonUsers().filter(seasonParticipantActive).map((user) => {
+    let totalPoints  = seasonBase(user, 'basePoints');
+    let exact        = seasonBase(user, 'baseExact');
+    let partial      = seasonBase(user, 'basePartial');
     let roundsPlayed = 0;
     let scoringRounds = 0;
     let zeroRounds   = 0;  // apostou e não pontuou
     let missedRounds = 0;  // não apostou (rodada com resultado)
     let roundScores  = [];
 
-    const sortedRounds = [...state.rounds].sort((a, b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime));
     sortedRounds.forEach((round) => {
-      // Only count rounds that have a result AND are closed/finalized (not open/upcoming)
-      if (round.resultCruzeiro === null || round.resultOpponent === null) return;
       const rs = effectiveRoundState(round);
-      if (rs === 'open' || rs === 'upcoming') return;
+      if (!isArchive && (rs === 'open' || rs === 'upcoming')) return;
 
       roundsPlayed += 1;
-      const bet = getBet(round.id, user.name);
+      const bet = findBet(round.id, user.name);
 
       if (!bet) {
         missedRounds += 1;
@@ -1022,7 +1007,9 @@ function calculateRankings() {
   const ordered = [...users].sort((a, b) => b.totalPoints - a.totalPoints || b.exact - a.exact || a.name.localeCompare(b.name));
   applyCompetitionPositions(ordered, 'totalPoints');
 
-  const initialOrdered = [...state.initialRankingSnapshot].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
+  const baseline = selectedSeason === FIRST_SEASON ? state.initialRankingSnapshot
+    : seasonUsers().map(user => ({ name: user.name, points: seasonBase(user, 'basePoints') }));
+  const initialOrdered = [...baseline].sort((a, b) => b.points - a.points || a.name.localeCompare(b.name));
   applyCompetitionPositions(initialOrdered, 'points');
   const initialMap = Object.fromEntries(initialOrdered.map(x => [x.name, x.position]));
 
@@ -1035,11 +1022,11 @@ function calculateRankings() {
   return ordered;
 }
 
-function getRoundRanking(round = getCurrentRound()) {
-  if (!round || round.resultCruzeiro === null || round.resultOpponent === null) return [];
+function getRoundRanking(round = getCurrentRound(), findBet = seasonBetLookup()) {
+  if (!round || !seasonHasResult(round)) return [];
 
-  const entries = state.users.map((user) => {
-    const bet   = getBet(round.id, user.name);
+  const entries = seasonUsers().filter(seasonParticipantActive).map((user) => {
+    const bet   = findBet(round.id, user.name);
     const score = bet
       ? scorePrediction(bet.cruzeiroGoals, bet.opponentGoals, round.resultCruzeiro, round.resultOpponent)
       : { points: 0, type: 'sem aposta' };
@@ -1082,7 +1069,7 @@ function getConsistencyRanking() {
 }
 
 function getUserHistory(userName) {
-  return [...state.rounds]
+  return seasonRounds()
     .sort((a, b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime))
     .map((round) => {
       const bet = getBet(round.id, userName);
@@ -1196,9 +1183,9 @@ function getStatsSummary() {
     { label: 'Melhor aproveitamento', value: bestEfficiency ? `${bestEfficiency.name}, ${bestEfficiency.efficiency.toFixed(1)}%` : '—' },
     { label: 'Mais consistente', value: mostConsistent ? `${mostConsistent.name}` : '—' },
     { label: 'Total de apostas', value: String(totalBets) },
-    { label: 'Participantes', value: String(state.users.length) },
-    { label: 'Rodadas registadas', value: String(state.rounds.length) },
-    ...state.users.map(u => ({
+    { label: 'Participantes', value: String(seasonUsers().length) },
+    { label: 'Rodadas registadas', value: String(seasonRounds().length) },
+    ...seasonUsers().map(u => ({
       label: `Perfil — ${u.name}`,
       value: bettingProfile(getUserHistory(u.name))
     }))
@@ -1451,12 +1438,12 @@ function responsiveTableHTML(headers, rows, highlightFirst = false, primaryCol =
 
 function renderLoginOptions() {
   const select = el('loginName');
-  select.innerHTML = '<option value="">Selecione...</option>' + state.users.map(u => `<option value="${u.name}">${u.name}</option>`).join('');
+  select.innerHTML = '<option value="">Selecione...</option>' + seasonUsers().filter(seasonParticipantActive).map(u => `<option value="${u.name}">${u.name}</option>`).join('');
 }
 
 function updateLoginHint() {
   const name = el('loginName').value;
-  const user = state.users.find(u => u.name === name);
+  const user = seasonUsers().find(u => u.name === name && seasonParticipantActive(u));
 
   if (!user) {
     el('loginHint').textContent = 'Selecione um participante para continuar.';
@@ -1474,7 +1461,7 @@ function updateLoginHint() {
 }
 
 async function loginOrRegister(name, pin) {
-  const user = state.users.find(u => u.name === name);
+  const user = seasonUsers().find(u => u.name === name && seasonParticipantActive(u));
 
   if (!user) {
     showToast('Selecione um nome válido.');
@@ -1573,7 +1560,7 @@ function renderHome() {
       else nm.innerHTML = '<p class="muted">Nenhuma rodada disponível.</p>';
     }
 
-    const lastFinalized = [...state.rounds]
+    const lastFinalized = seasonRounds()
       .filter(r => effectiveRoundState(r) === 'finalized' && r.resultCruzeiro !== null)
       .sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime))[0];
     const perfectInLast = lastFinalized
@@ -1581,7 +1568,7 @@ function renderHome() {
       : [];
     const lhc = el('lastHighlightCard');
     if (lhc) {
-      const lastClosedG = [...state.rounds]
+      const lastClosedG = seasonRounds()
         .filter(r => {
           const rs = effectiveRoundState(r);
           return (rs === 'finalized' || rs === 'result' || rs === 'closed') && r.resultCruzeiro !== null && r.resultOpponent !== null;
@@ -1593,14 +1580,14 @@ function renderHome() {
         ? (lastClosedWinnerG.points === 0
             ? 'Ninguém pontuou na última rodada.'
             : `${lastClosedWinnerG.text} ${lastClosedWinnerG.names.length > 1 ? 'foram os jogadores' : 'foi o jogador'} da última rodada com ${lastClosedWinnerG.points} ponto${lastClosedWinnerG.points !== 1 ? 's' : ''}.`)
-        : state.lastRoundHighlight.text;
+        : 'Aguardando o primeiro resultado da temporada.';
       lhc.innerHTML = `
         ${perfectInLast.length ? `<p style="color:var(--gold);font-weight:700">🏆 Rodada perfeita: ${formatNames(perfectInLast)}!</p>` : ''}
         <p class="highlight">🔥 ${highlightTextG}</p>
       `;
     }
 
-    const upcoming = [...state.rounds]
+    const upcoming = seasonRounds()
       .filter(r => effectiveRoundState(r) === 'upcoming')
       .sort((a, b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime));
     const upcomingPanel = el('homeUpcomingPanel');
@@ -1627,7 +1614,7 @@ function renderHome() {
 
   const lhcLogged = el('lastHighlightCardLogged');
   if (lhcLogged) {
-    const lastClosed = [...state.rounds]
+    const lastClosed = seasonRounds()
       .filter(r => {
         const rs = effectiveRoundState(r);
         return (rs === 'finalized' || rs === 'result' || rs === 'closed') && r.resultCruzeiro !== null && r.resultOpponent !== null;
@@ -1639,7 +1626,7 @@ function renderHome() {
       ? (lastClosedWinner.points === 0
           ? 'Ninguém pontuou na última rodada.'
           : `${lastClosedWinner.text} ${lastClosedWinner.names.length > 1 ? 'foram os jogadores' : 'foi o jogador'} da última rodada com ${lastClosedWinner.points} ponto${lastClosedWinner.points !== 1 ? 's' : ''}.`)
-      : state.lastRoundHighlight.text;
+      : 'Aguardando o primeiro resultado da temporada.';
     lhcLogged.innerHTML = `<p class="highlight">🔥 ${highlightText}</p>`;
   }
 
@@ -1697,7 +1684,7 @@ function renderDashboard() {
   const round = getCurrentRound();
 
   if (!user || !round) {
-    el('dashboardNextMatch').innerHTML = '<p>Faça login para acompanhar a rodada.</p>';
+    el('dashboardNextMatch').innerHTML = user ? '<p>Aguardando a primeira rodada da temporada.</p>' : '<p>Faça login para acompanhar a rodada.</p>';
     el('userPerformanceCard').innerHTML = '<p class="muted">Sem dados disponíveis.</p>';
     el('quickHistory').innerHTML = '<p class="muted">Sem histórico visível.</p>';
     el('betForm').classList.add('hidden');
@@ -1715,7 +1702,7 @@ function renderDashboard() {
   el('roundStatusPill').classList.toggle('upcoming', effectiveRoundState(round) === 'upcoming');
 
   // Barra de progresso de apostas
-  const totalUsers = state.users.length;
+  const totalUsers = seasonUsers().filter(seasonParticipantActive).length;
   const betsPlaced = getBetsArray().filter(b => b.roundId === round.id).length;
   const progressPct = totalUsers > 0 ? Math.round((betsPlaced / totalUsers) * 100) : 0;
   const progressBar = stateNow === 'open' ? `
@@ -1846,7 +1833,7 @@ function renderRoundViewSelect() {
   if (!select) return;
 
   // Ordenar rodadas da mais recente para a mais antiga
-  const sorted = [...state.rounds].sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime));
+  const sorted = seasonRounds().sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime));
 
   // Guardar seleção atual se já existir
   const current = select.value;
@@ -1870,7 +1857,7 @@ function renderRound() {
 
   const select = el('roundViewSelect');
   const selectedId = select?.value;
-  const round = selectedId ? state.rounds.find(r => r.id === selectedId) : getCurrentRound();
+  const round = selectedId ? getRound(selectedId) : getCurrentRound();
 
   if (!round) {
     el('roundSummary').innerHTML = '<p>Nenhuma rodada disponível.</p>';
@@ -1924,7 +1911,7 @@ function renderRound() {
     ${perfectText}
   `;
 
-  const rows = state.users.map(user => {
+  const rows = seasonUsers().map(user => {
     const bet   = getBet(round.id, user.name);
     const score = bet && hasResult
       ? scorePrediction(bet.cruzeiroGoals, bet.opponentGoals, round.resultCruzeiro, round.resultOpponent)
@@ -1959,21 +1946,21 @@ function updateRoundHighlight(round = getCurrentRound()) {
     state.lastRoundHighlight?.text   !== nextText ||
     state.lastRoundHighlight?.player !== nextPlayer
   ) {
-    state.lastRoundHighlight = { text: nextText, player: nextPlayer };
+    state.lastRoundHighlight = { text: nextText, player: nextPlayer, season: selectedSeason };
     // No saveState() here — caller is responsible for persisting
   }
 }
 
 function renderHistoryPlayers() {
   const select = el('historyPlayerSelect');
-  const current = currentUser()?.name;
-  select.innerHTML = state.users.map(u => `<option value="${u.name}">${u.name}</option>`).join('');
+  const current = select.value || currentUser()?.name;
+  select.innerHTML = seasonUsers().map(u => `<option value="${u.name}">${u.name}</option>`).join('');
   if (current) select.value = current;
 }
 
 function renderHistory() {
   renderHistoryPlayers();
-  const selected = el('historyPlayerSelect').value || state.users[0]?.name;
+  const selected = el('historyPlayerSelect').value || seasonUsers()[0]?.name;
   const ranking = calculateRankings().find(x => x.name === selected);
   const history = getUserHistory(selected);
 
@@ -2201,6 +2188,7 @@ function addPlayer({ name, phone, basePoints }) {
   }
   const newUser = {
     id: crypto.randomUUID(),
+    firstSeason: selectedSeason,
     name,
     phone: phone?.trim() || '',
     basePoints: Number(basePoints) || 0,
@@ -2210,7 +2198,6 @@ function addPlayer({ name, phone, basePoints }) {
     isAdmin: ADMIN_NAMES.includes(name)
   };
   state.users.push(newUser);
-  state.initialRankingSnapshot.push({ name, points: newUser.basePoints });
   saveState('users');
   showToast(`${name} adicionado com sucesso.`);
   return true;
@@ -2221,8 +2208,7 @@ function removePlayer(userId) {
   if (!user) return;
   if (user.isAdmin) { showToast('Não é possível remover um administrador.'); return; }
   if (!confirm(`Remover "${user.name}"? As apostas deste jogador serão mantidas no histórico.`)) return;
-  state.users = state.users.filter(u => u.id !== userId);
-  state.initialRankingSnapshot = state.initialRankingSnapshot.filter(s => s.name !== user.name);
+  user.lastSeason = selectedSeason - 1;
   saveState('users');
   renderAdmin();
   showToast(`${user.name} removido.`);
@@ -2250,7 +2236,7 @@ function renderPlayersList() {
         <th style="padding:8px 6px;color:var(--text-2);text-align:left;">Ações</th>
       </tr></thead>
       <tbody>
-        ${state.users.map(u => `
+        ${seasonUsers().map(u => `
           <tr style="border-top:1px solid var(--line);">
             <td style="padding:8px 6px;">${avatarHTML(u.name)}${u.name}${u.isAdmin ? ' <span style="color:var(--gold);font-size:.75rem;">admin</span>' : ''}</td>
             <td style="padding:8px 6px;">${u.basePoints}</td>
@@ -2284,8 +2270,8 @@ async function fetchCruzeiroMatches() {
 
     const data = await res.json();
     return {
-      finished: Array.isArray(data?.finished) ? data.finished : [],
-      upcoming: Array.isArray(data?.upcoming) ? data.upcoming : [],
+      finished: (data?.finished || []).filter(m => yearOfMatch(matchToLocalInput(m)) === selectedSeason),
+      upcoming: (data?.upcoming || []).filter(m => yearOfMatch(matchToLocalInput(m)) === selectedSeason),
       updatedAt: data?.updatedAt || null
     };
   } catch (e) {
@@ -2304,6 +2290,7 @@ function getOpponentFromMatch(match) {
 }
 
 function matchToLocalInput(match) {
+  if (match?.matchTime) return match.matchTime;
   // Os dados do Sofascore vêm em UTC — adiciona 'Z' para forçar interpretação correcta
   const iso = match?.dateEvent && match?.strTime
     ? `${match.dateEvent}T${match.strTime}Z`
@@ -2316,9 +2303,10 @@ function matchToLocalInput(match) {
 
 function getAdminImportableUpcomingMatches() {
   const matches = Array.isArray(state?.externalMatches?.upcoming) ? state.externalMatches.upcoming : [];
-  const rounds = Array.isArray(state?.rounds) ? state.rounds : [];
+  const rounds = seasonRounds();
 
   return matches.filter(match => {
+    if (yearOfMatch(matchToLocalInput(match)) !== selectedSeason) return false;
     const opponent = normalizeTeamName(getOpponentFromMatch(match));
     const league = normalizeTeamName(match?.strLeague || '');
     const matchDate = match?.dateEvent || '';
@@ -2334,7 +2322,7 @@ function getAdminImportableUpcomingMatches() {
 
 function getSuggestedResultMatches() {
   const matches = Array.isArray(state?.externalMatches?.finished) ? state.externalMatches.finished : [];
-  const rounds = Array.isArray(state?.rounds) ? state.rounds : [];
+  const rounds = seasonRounds();
   const suggestions = [];
 
   rounds.forEach(round => {
@@ -2378,7 +2366,7 @@ function importUpcomingMatch(match) {
 
   const round = {
     id: crypto.randomUUID(),
-    title: `Rodada ${state.rounds.length + 1}`,
+    title: `Rodada ${nextRoundNumber()}`,
     opponent: getOpponentFromMatch(match),
     competition: match.strLeague || 'Competição',
     matchTime: localMatchTime,
@@ -2845,12 +2833,12 @@ function renderAdmin() {
   // Popula select de rodadas
   const roundSelect = el('roundSelect');
   if (roundSelect) {
-    roundSelect.innerHTML = state.rounds
+    roundSelect.innerHTML = seasonRounds()
       .slice()
       .sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime))
       .map(r => `<option value="${r.id}">${r.title} — Cruzeiro x ${r.opponent}</option>`)
       .join('');
-    if (!roundSelect.value && state.rounds[0]) roundSelect.value = state.rounds[0].id;
+    if (!roundSelect.value && seasonRounds()[0]) roundSelect.value = seasonRounds()[0].id;
     populateRoundForm(roundSelect.value);
   }
 
@@ -2877,7 +2865,7 @@ function renderAdminRoundsHistory() {
   const wrap = el('adminRoundsHistoryWrap');
   if (!wrap) return;
 
-  const sorted = [...state.rounds].sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime));
+  const sorted = seasonRounds().sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime));
 
   if (!sorted.length) {
     wrap.innerHTML = '<p class="muted">Nenhuma rodada registada.</p>';
@@ -3040,7 +3028,7 @@ function renderPrint(type = 'ranking') {
       <div>
         <div class="print-kicker">Bolão do Cruzeiro Debates</div>
         <h2>${type === 'round' ? 'Resumo da rodada' : 'Ranking geral'}</h2>
-        <p>Gerado em ${formatDateTime(new Date().toISOString())}</p>
+        <p>Temporada ${selectedSeason} · Gerado em ${formatDateTime(new Date().toISOString())}</p>
       </div>
     </div>
   `;
@@ -3053,7 +3041,7 @@ function renderPrint(type = 'ranking') {
       ${tableHTML(['Pos.', 'Nome', 'Aposta', 'Pontos', 'Tipo'], roundRanking.map(item => [`${item.position}º`, item.name, item.bet, String(item.points), badge(item.type)]))}
     `
     : header + `
-      <p><strong>Destaque:</strong> ${state.lastRoundHighlight.text}</p>
+      <p><strong>Destaque:</strong> ${state.lastRoundHighlight.season === selectedSeason ? state.lastRoundHighlight.text : 'Aguardando resultado.'}</p>
       ${tableHTML(['Pos.', 'Nome', 'Pontos', 'Mov.', 'Exatos', 'Parciais'], ranking.map(item => [`${item.position}º`, item.name, String(item.totalPoints), movementHTML(item.movement, item.movementDelta), String(item.exact), String(item.partial)]))}
     `;
 }
@@ -3067,7 +3055,7 @@ function pickLocalMessage(options, seed = '') {
 function generateWhatsAppMessage() {
   const ranking = calculateRankings();
   const round = getCurrentRound();
-  const latestFinished = [...state.rounds]
+  const latestFinished = seasonRounds()
     .filter(item => item.resultCruzeiro !== null && item.resultOpponent !== null)
     .sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime))[0] || null;
   const latestRanking = latestFinished ? getRoundRanking(latestFinished) : [];
@@ -3131,7 +3119,7 @@ function generateWhatsAppMessage() {
     highlightLine,
     friendlyTease,
     '',
-    '📊 *Ranking:*',
+    `📊 *Ranking da temporada ${selectedSeason}:*`,
     ...ranking.map(item => `${item.position}º ${item.name} — ${item.totalPoints} pts`),
     '',
     nextMatch,
@@ -3370,6 +3358,10 @@ function setupEvents() {
     const matchTimeVal = el('roundMatchTime').value;
     const deadlineVal  = el('roundDeadline').value;
 
+    if (yearOfMatch(matchTimeVal) !== selectedSeason) {
+      showToast('A data do jogo precisa pertencer à temporada selecionada.');
+      return;
+    }
     if (!matchTimeVal || !deadlineVal) {
       showToast('Preencha data do jogo e fecho das apostas.');
       return;
@@ -3412,6 +3404,9 @@ function setupEvents() {
       Number(todayParts.month) - 1,
       Number(todayParts.day) + 7
     ));
+    if (targetDate.getUTCFullYear() !== selectedSeason) {
+      targetDate.setUTCFullYear(selectedSeason, 0, 1);
+    }
     const yyyy = targetDate.getUTCFullYear();
     const mm   = String(targetDate.getUTCMonth() + 1).padStart(2, '0');
     const dd   = String(targetDate.getUTCDate()).padStart(2, '0');
@@ -3421,7 +3416,7 @@ function setupEvents() {
 
     const round = {
       id: crypto.randomUUID(),
-      title: `Rodada ${state.rounds.length + 1}`,
+      title: `Rodada ${nextRoundNumber()}`,
       opponent: 'Novo adversário',
       competition: 'Brasileirão',
       matchTime,
@@ -3498,6 +3493,16 @@ function setupEvents() {
 }
 
 async function init() {
+  if (isArchive) {
+    try {
+      if (!firebaseConfigReady()) throw new Error('Offline');
+      await initializeDataSource();
+      renderSeasonArchive();
+    } catch {
+      el('archiveStatus').textContent = 'O histórico de rodadas está indisponível no momento.';
+    }
+    return;
+  }
   await initializeDataSource();
   setupEvents();
   el('logoutBtn').classList.toggle('hidden', !session.user);
@@ -3511,8 +3516,8 @@ async function init() {
 // Regenerates lastRoundHighlight from the most recent finalized round with a result.
 // Fixes stale text stored in Firebase from older app versions.
 function regenLastRoundHighlight() {
-  const lastFinalized = [...state.rounds]
-    .filter(r => r.resultCruzeiro !== null && r.resultOpponent !== null)
+  const lastFinalized = seasonRounds()
+    .filter(seasonHasResult)
     .sort((a, b) => parseAppDateTime(b.matchTime) - parseAppDateTime(a.matchTime))[0];
 
   if (!lastFinalized) return;
@@ -3632,7 +3637,9 @@ function regenLastRoundHighlight() {
 
     const latestByUserRound = new Map();
 
+    const roundIds = new Set(seasonRounds().map(round => round.id));
     Object.values(state.bets).filter(Boolean).forEach(bet => {
+      if (!roundIds.has(bet.roundId)) return;
       const key = `${bet.roundId}::${bet.userName}`;
       const existing = latestByUserRound.get(key);
       const betTime = Date.parse(bet.updatedAt || bet.createdAt || 0);
@@ -3753,6 +3760,7 @@ function regenLastRoundHighlight() {
   importUpcomingMatch = function importUpcomingMatchV6(match) {
     const settings = getAutomationSettings();
     const localMatchTime = matchToLocalInput(match);
+    if (yearOfMatch(localMatchTime) !== selectedSeason) return;
     const times = computeAutomationTimes(localMatchTime, settings);
     const number = nextRoundNumber();
 
@@ -4094,7 +4102,7 @@ function regenLastRoundHighlight() {
       const settings = getAutomationSettings();
       let changed = 0;
 
-      state.rounds.forEach(round => {
+      seasonRounds().forEach(round => {
         if (!round?.matchTime) return;
         if (round.manualState && round.manualState !== 'auto') return;
 
@@ -4164,7 +4172,7 @@ function regenLastRoundHighlight() {
   const originalInit = init;
   init = async function initV6() {
     await originalInit();
-    ensureStateSettings();
+    if (state) ensureStateSettings();
   };
 })();
 /* === END BOLAO CLEAN REPAIR V6 === */

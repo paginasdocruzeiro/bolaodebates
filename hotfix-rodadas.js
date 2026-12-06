@@ -7,7 +7,9 @@
 (() => {
   'use strict';
 
-  const HOTFIX_VERSION = '2026-07-26.1';
+  if (isArchive) return;
+
+  const HOTFIX_VERSION = 'temporadas-1';
 
   function hasResult(round) {
     return round &&
@@ -102,7 +104,7 @@
 
     // Uma rodada antiga encerrada ou com resultado não pode bloquear a próxima.
     getCurrentRound = function getCurrentRoundHotfix() {
-      const rounds = Array.isArray(state?.rounds) ? [...state.rounds] : [];
+      const rounds = seasonRounds();
       const sorted = rounds.sort((a, b) => parseAppDateTime(a.matchTime) - parseAppDateTime(b.matchTime));
 
       const open = sorted.find(round => effectiveRoundState(round) === 'open');
@@ -212,6 +214,10 @@
       const resultCruzeiroVal = el('resultCruzeiro')?.value ?? '';
       const resultOpponentVal = el('resultOpponent')?.value ?? '';
 
+      if (yearOfMatch(matchTimeVal) !== selectedSeason) {
+        showToast('A data do jogo precisa pertencer à temporada selecionada.');
+        return;
+      }
       if (!matchTimeVal || !deadlineVal) {
         showToast('Preencha data do jogo e fecho das apostas.');
         return;
