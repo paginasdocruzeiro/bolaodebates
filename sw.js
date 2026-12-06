@@ -1,10 +1,11 @@
-const CACHE = 'bolao-v26-podio-2026';
+const CACHE = 'bolao-v27-escudos';
 
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './escudos.js',
   './temporadas.js',
   './hotfix-rodadas.js',
   './enhancements.js',
@@ -63,6 +64,7 @@ self.addEventListener('fetch', event => {
 
   const logicFiles = [
     '/app.js',
+    '/escudos.js',
     '/temporadas.js',
     '/firebase-config.js',
     '/hotfix-rodadas.js',
