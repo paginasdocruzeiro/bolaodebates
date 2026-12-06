@@ -353,17 +353,78 @@ html[data-theme="light"] .guest-preview-v2 {
 }
 
 
+/* Retrospectiva do bolão */
 .season-archive { display: none; }
 html[data-season-view="archive"] .season-archive { display: grid; }
 html[data-season-view="archive"] :is(.shell, .bottom-nav) { display: none !important; }
-.season-archive { width: min(860px, 100%); margin: auto; gap: 1rem; padding: 1rem; }
-.archive-header { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
-.archive-header a { margin-left: auto; text-decoration: none; }
-.archive-header p, .archive-champion p { margin: .25rem 0 0; }
-.archive-champion { border-top: 3px solid #d7b86b; background: linear-gradient(125deg,#0a2148,#143765); color: white; }
-.archive-champion h1 { margin: .3em 0; font-size: clamp(2rem,6vw,3.8rem); }
-.season-archive .panel { min-width: 0; }
-.season-archive table { display: table !important; width: 100%; min-width: 0; }
-.season-archive :is(td,th) { padding: .55rem .35rem; }
-.season-archive details { border-top: 1px solid var(--line); padding: .75rem 0; }
+html[data-season-view="archive"] body { background: #071629; }
+.season-archive {
+  --archive-line: #2b3e53;
+  width: min(1112px, 100%);
+  margin: auto;
+  padding: clamp(14px, 3vw, 36px);
+  gap: clamp(14px, 2vw, 24px);
+  color: #eef4fa;
+}
+.archive-header { display: flex; align-items: center; gap: .75rem; }
+.archive-header img { width: 44px; height: 44px; object-fit: contain; }
+.archive-header strong { font-size: .99rem; }
+.archive-header p { color: #a7bbcf; margin: 2px 0 0; font-size: .82rem; }
+.archive-header a { margin-left: auto; text-decoration: none; white-space: nowrap; }
+.archive-champion {
+  position: relative; isolation: isolate; overflow: hidden;
+  border-radius: 20px; border: 1px solid #536173; border-bottom: 3px solid #ccac6d;
+  background: #071426;
+}
+.archive-champion::before {
+  content: ""; position: absolute; z-index: -1; inset: 0;
+  background: linear-gradient(90deg, #071426 2%, rgba(7,20,38,.96) 27%, rgba(7,20,38,.72) 42%, transparent 65%),
+    url('imagens/taca-2026.webp') right center / auto 100% no-repeat;
+}
+.champion-copy { padding: clamp(28px, 4.7vw, 62px); width: 60%; }
+.champion-kicker { display: flex; align-items: center; gap: .7rem; margin: 0; color: #f3d288; text-transform: uppercase; font-weight: 800; font-size: .77rem; letter-spacing: .13em; }
+.champion-kicker::before { content: ""; width: 26px; height: 2px; background: currentColor; }
+.archive-champion h1 { font: italic 700 clamp(4.4rem, 9.5vw, 7.5rem)/.98 Georgia, serif; margin: .14em 0; letter-spacing: -.065em; color: #fff7e2; }
+.champion-story { font-size: clamp(1rem, 1.65vw, 1.24rem); max-width: 33ch; line-height: 1.5; color: #e2eaf4; margin: 0; }
+.champion-stats { display: flex; gap: clamp(16px, 3vw, 38px); margin: clamp(24px, 3vw, 38px) 0 0; }
+.champion-stats div { display: flex; flex-direction: column-reverse; gap: 2px; }
+.champion-stats dd { margin: 0; font: 700 clamp(2rem, 4vw, 3rem)/1 Georgia, serif; color: #f2ce86; }
+.champion-stats dt { font-size: .85rem; color: #d3deec; }
+.archive-recap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: inherit; }
+.archive-card { min-width: 0; padding: clamp(18px, 2.5vw, 32px); background: #0e223a; border: 1px solid var(--archive-line); border-radius: 16px; }
+.archive-card h2 { font: 700 clamp(1.45rem, 2.6vw, 2rem)/1.15 Georgia, serif; margin: 0 0 1.1rem; letter-spacing: -.035em; }
+.archive-highlights article + article { border-top: 1px solid var(--archive-line); margin-top: 14px; padding-top: 14px; }
+.archive-highlights h3 { font-size: 1rem; color: #f1ce89; margin: 0 0 4px; }
+.archive-highlights p, #archiveStatus { color: #c5d2e0; line-height: 1.55; margin: 0; }
+.season-archive table { display: table !important; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.season-archive :is(td, th) { padding: .8rem .45rem; border-bottom: 1px solid var(--archive-line); }
+.season-archive thead th { font-size: .76rem; color: #bccddd; }
+#archivePodium :is(th, td):nth-child(n+3) { text-align: right; }
+#archivePodium tbody th { color: #eef4fa; font-weight: 700; font-size: 1rem; }
+#archivePodium tbody tr:first-child { background: #283342; }
+#archivePodium tbody tr:first-child :is(td, th) { color: #f5d894; }
+#archivePodium tbody tr:first-child td:first-child { border-left: 3px solid #e4b85e; }
+#archivePodium tbody td:nth-child(3) { font-weight: 800; }
+.season-archive details { border-top: 1px solid var(--archive-line); padding: .85rem 0; }
 .season-archive summary { cursor: pointer; font-weight: 600; }
+.season-archive summary:focus-visible, .archive-header a:focus-visible { outline-offset: 3px; }
+@media (max-width: 740px) {
+  .archive-recap { grid-template-columns: 1fr; }
+  .champion-copy { width: 65%; }
+}
+@media (max-width: 540px) {
+  .archive-header { gap: .5rem; }
+  .archive-header img { width: 36px; height: 36px; }
+  .archive-header strong { font-size: .85rem; }
+  .archive-header a { font-size: .75rem; padding: 8px; }
+  .archive-champion::before {
+    background: linear-gradient(0deg,#071426 20%,rgba(7,20,38,.98) 32%,rgba(7,20,38,.74) 45%,transparent 68%),
+      url('imagens/taca-2026.webp') right top / auto 66% no-repeat;
+  }
+  .champion-copy { width: 100%; padding: 180px 22px 24px; }
+  .archive-champion h1 { font-size: 4.35rem; }
+  .champion-stats { margin-top: 18px; gap: 26px; }
+  .archive-card { padding: 18px 14px; }
+  .season-archive :is(td, th) { padding: .72rem .25rem; }
+  #archivePodium tbody th { font-size: .9rem; }
+}

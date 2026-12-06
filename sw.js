@@ -1,4 +1,4 @@
-const CACHE = 'bolao-v27-escudos';
+const CACHE = 'bolao-v28-arquivo-campeao';
 
 const ASSETS = [
   './',
@@ -10,6 +10,7 @@ const ASSETS = [
   './hotfix-rodadas.js',
   './enhancements.js',
   './enhancements.css',
+  './imagens/taca-2026.webp',
   './fundo-estrelas.png',
   './firebase-config.js',
   './Bolao1.png',
